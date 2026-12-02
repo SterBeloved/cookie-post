@@ -38,9 +38,9 @@ function renderDetails(){
  details.forEach((d,i)=>{
  const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px;margin:7px 0';
  const input=document.createElement('input');input.value=d.text;input.setAttribute('aria-label','Memory detail '+(i+1));input.readOnly=d.locked;
- input.oninput=()=>{d.text=input.value;confirmed=false;draft.motif='';};
+ input.oninput=()=>{d.text=input.value;confirmed=false;draft.motif='';el('mb-next').disabled=blocked();};
  const lock=document.createElement('button');lock.type='button';lock.textContent=d.locked?'Locked':'Lock';lock.setAttribute('aria-pressed',String(d.locked));lock.setAttribute('aria-label',(d.locked?'Unlock':'Lock')+' detail '+(i+1));lock.onclick=()=>{if(!d.text.trim())return;d.locked=!d.locked;confirmed=false;draft.motif='';record('detail_lock',{id:d.id,locked:d.locked});renderDetails();el('mb-next').disabled=blocked();};
- const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.disabled=d.locked;remove.setAttribute('aria-label','Remove detail '+(i+1));remove.onclick=()=>{details.splice(i,1);confirmed=false;draft.motif='';renderDetails();};row.append(input,lock,remove);list.append(row);
+ const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.disabled=d.locked;remove.setAttribute('aria-label','Remove detail '+(i+1));remove.onclick=()=>{details.splice(i,1);confirmed=false;draft.motif='';renderDetails();el('mb-next').disabled=blocked();};row.append(input,lock,remove);list.append(row);
  });
 }
 function renderQuestion(){
@@ -71,7 +71,7 @@ r='<div class="mb-kicker">The stamp collection</div><div class="mb-motifs" id="m
 spread.innerHTML='<section class="mb-leaf">'+l+'</section><section class="mb-leaf">'+r+'</section>';
 ['recipient','occasion','memory','wish','keep','change'].forEach(bind);
 if(el('mb-recap'))el('mb-recap').textContent=page===1?draft.memory:[draft.wish,draft.keep].filter(Boolean).join(' · ');
-if(page===1){renderDetails();renderQuestion();el('mb-add').onclick=()=>{details.push({id:'custom-'+Date.now()+'-'+details.length,text:'',locked:false});confirmed=false;draft.motif='';renderDetails();};}
+if(page===1){renderDetails();renderQuestion();el('mb-add').onclick=()=>{details.push({id:'custom-'+Date.now()+'-'+Math.random().toString(36).slice(2,9),text:'',locked:false});confirmed=false;draft.motif='';renderDetails();};}
 if(page===2){
 el('mb-export').onclick=()=>{activeBrief=null;downloadBrief();};
 const q=[draft.wish,draft.keep,draft.occasion,...details.filter(d=>d.locked).map(d=>d.text)].join(' ');
