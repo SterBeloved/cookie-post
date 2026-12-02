@@ -13,19 +13,54 @@ let page=0,pending='',activeBrief=null;
 let details=[],clarification='',confirmed=false,sourceMemory='';
 const events=[];
 const STORAGE_KEY='cookie-post-memory-book-v1';
+const ARCHIVE='cookie-post-memory-drafts-v2', OWNER='cookie-post-studio-owner-v2', FREE='cookie-post-free-workspace-v2', RESUME='cookie-post-memory-resume-v2';
+const editorKeys=['cookie-post-draft-v1','cookie-post-extras-v1','cookie-post-journey-v11','cookie-post-poetry-v12'];
+const studioPages=['dough','shape','decorate','bake','package','send'];
+const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2);
+let bookId='',studioOwner='',switching=false,archive={},resumeRequest=null;
+try{archive=JSON.parse(localStorage.getItem(ARCHIVE)||'{}')||{};studioOwner=localStorage.getItem(OWNER)||'';resumeRequest=JSON.parse(sessionStorage.getItem(RESUME)||'null');sessionStorage.removeItem(RESUME);}catch(e){archive={};}
+function writeArchive(next){try{localStorage.setItem(ARCHIVE,JSON.stringify(next));archive=next;return true;}catch(e){el('mb-save-status').textContent='Not saved · storage unavailable or full';return false;}}
+function editorSnapshot(){const out={};for(const k of editorKeys)out[k]=localStorage.getItem(k);return out;}
+function applyEditor(s){for(const k of editorKeys){if(typeof s?.[k]==='string')localStorage.setItem(k,s[k]);else localStorage.removeItem(k);}}
+function saveStudio(){
+ if(switching||!studioOwner||!archive[studioOwner])return true;
+ try{if(typeof save==='function')save();const entry=archive[studioOwner];const stage=studioPages.includes(state.page)?state.page:entry.stage||'dough';const next={...archive,[studioOwner]:{...entry,editor:editorSnapshot(),stage,updatedAt:new Date().toISOString()}};return writeArchive(next);}catch(e){return false;}
+}
+function switchStudio(target,stage){
+ if(switching)return;
+ let backup,oldFree,oldOwner;
+ try{
+ if(!saveStudio())throw Error('Could not save the current creation.');
+ backup=editorSnapshot();oldFree=localStorage.getItem(FREE);oldOwner=localStorage.getItem(OWNER);
+ if(!studioOwner&&target){localStorage.setItem(FREE,JSON.stringify(backup));}
+ const next=target?(archive[target]?.editor||{}):JSON.parse(localStorage.getItem(FREE)||'{}');
+ applyEditor(next);
+ if(target)localStorage.setItem(OWNER,target);else localStorage.removeItem(OWNER);
+ sessionStorage.setItem(RESUME,JSON.stringify({id:target||'',stage}));
+ switching=true;location.reload();
+ }catch(e){
+ try{if(backup)applyEditor(backup);if(oldFree===null)localStorage.removeItem(FREE);else if(oldFree!==undefined)localStorage.setItem(FREE,oldFree);if(oldOwner===null)localStorage.removeItem(OWNER);else if(oldOwner!==undefined)localStorage.setItem(OWNER,oldOwner);sessionStorage.removeItem(RESUME);}catch{}
+ toast('Could not switch creation. Check browser storage.');
+ }
+}
+function resetBook(){Object.keys(draft).forEach(k=>draft[k]='');bookId=uid();page=0;details=[];clarification='';confirmed=false;sourceMemory='';pending='';activeBrief=null;events.length=0;}
+
 let storageFailed=false;
-function snapshot(){return {version:1,draft:{...draft},page,details:details.map(d=>({...d})),clarification,confirmed,sourceMemory,events:events.slice(-300),savedAt:new Date().toISOString()};}
+function snapshot(){return {version:1,id:bookId,draft:{...draft},page,details:details.map(d=>({...d})),clarification,confirmed,sourceMemory,events:events.slice(-300),savedAt:new Date().toISOString()};}
 function persist(){
  try{
+   if(switching)return true;
+   if(!bookId)bookId=uid();
    if(!Object.entries(draft).some(([key,value])=>key!=='motif'&&value.trim())&&!details.length){localStorage.removeItem(STORAGE_KEY);el('mb-save-status').textContent='New book';storageFailed=false;return true;}
-   localStorage.setItem(STORAGE_KEY,JSON.stringify(snapshot()));
+   const snap=snapshot();const prior=archive[bookId]||{};if(!writeArchive({...archive,[bookId]:{...prior,id:bookId,book:snap,updatedAt:snap.savedAt}}))throw Error('Archive full');localStorage.setItem(STORAGE_KEY,JSON.stringify(snap));
    storageFailed=false;el('mb-save-status').textContent='Saved on this device';return true;
  }catch(e){storageFailed=true;el('mb-save-status').textContent='Not saved · storage unavailable';return false;}
 }
-function restore(){
+function restore(selected){
  try{
- const raw=localStorage.getItem(STORAGE_KEY);if(!raw)return false;
- const data=JSON.parse(raw);if(data.version!==1||!data.draft||typeof data.draft!=='object')return false;
+ const raw=selected?JSON.stringify(archive[selected]?.book||null):localStorage.getItem(STORAGE_KEY);if(!raw)return false;
+ const data=JSON.parse(raw);if(!data||data.version!==1||!data.draft||typeof data.draft!=='object')return false;
+ bookId=typeof data.id==='string'&&data.id?data.id:uid();events.length=0;
  for(const key of Object.keys(draft))if(typeof data.draft[key]==='string')draft[key]=data.draft[key].slice(0,1200);
  details=Array.isArray(data.details)?data.details.filter(d=>d&&typeof d.id==='string'&&typeof d.text==='string').slice(0,100).map(d=>({id:d.id.slice(0,150),text:d.text.slice(0,1200),locked:d.locked===true})):[];
  clarification=['faithful','transform','defer'].includes(data.clarification)?data.clarification:'';
@@ -38,13 +73,8 @@ function restore(){
  }catch(e){el('mb-save-status').textContent='Could not restore saved book';return false;}
 }
 function record(type,data={}){events.push({type,at:new Date().toISOString(),...data});if(events.length>300)events.shift();persist();}
-function newBook(){
- if(Object.values(draft).some(Boolean)||details.length){
- if(!window.confirm('Start a new memory book? This replaces the saved book on this device. Export the current brief first if you want to keep it.'))return;
- }
- Object.keys(draft).forEach(k=>draft[k]='');page=0;details=[];clarification='';confirmed=false;sourceMemory='';pending='';activeBrief=null;events.length=0;persist();render();
-}
-restore();
+function newBook(){if(!persist())return;resetBook();persist();render();}
+restore(resumeRequest?.id||undefined);
 function prepare(){
  if(sourceMemory===draft.memory)return;
  sourceMemory=draft.memory;details=[];clarification='';confirmed=false;
@@ -91,14 +121,14 @@ function render(){
 const spread=el('mb-spread');let l='',r='';
 if(page===0){
 l='<div class="mb-kicker">Chapter I · A little memory</div><h2>Every gift has a story.</h2><p>Think of someone you would like to send a little sweetness to.</p>'+field('recipient','Who is it for? (optional)')+field('occasion','What is the occasion? (optional)');
-r='<div class="mb-kicker">Your story</div>'+field('memory','Tell us a memory you share.',true)+field('wish','What would you like them to feel or know?',true)+'<p class="mb-note">Your notes are saved in this browser on this device. Nothing is sent to an AI service. Use New Book to clear them before sharing this device.</p>';
+r='<div class="mb-kicker">Your story</div>'+field('memory','Tell us a memory you share.',true)+field('wish','What would you like them to feel or know?',true)+'<p class="mb-note">Your notes are saved in this browser on this device. Nothing is sent to an AI service. Use My Cookie Box to manage your saved books. Anyone using this browser profile may access them.</p>';
 }else if(page===1){
 prepare();
 l='<div class="mb-kicker">Chapter II · Your intention</div><h2>What matters to you?</h2><p>Read your memory again and decide what should remain recognisable in the design.</p><p id="mb-recap"></p><p class="mb-note">Prototype: editable sentence candidates and rule-based clarification, not AI-extracted findings.</p><div id="mb-question"></div>';
 r='<div class="mb-kicker">Your design brief</div>'+field('wish','Intended message',true)+field('keep','Details to preserve',true)+field('change','Details you are happy to change (optional)',true)+'<p class="mb-note">Confirm this brief before continuing. You can return and edit it.</p><label>Memory details · lock what must remain</label><div id="mb-details"></div><button id="mb-add" type="button">+ Add detail</button><p class="mb-note">Locked text cannot be edited or deleted until unlocked. Visual enforcement is not yet available.</p>';
 }else{
 l='<div class="mb-kicker">Chapter III · Symbols &amp; wishes</div><h2>A symbol for your story.</h2><p>Choose an existing traditional stamp, or continue without one.</p><p id="mb-recap"></p><p class="mb-note">Prototype: local keyword matching, not AI semantic search. Cultural descriptions are from the existing catalogue and have not yet been source verified.</p><p id="mb-detail" aria-live="polite"></p>';
-r='<div class="mb-kicker">The stamp collection</div><div class="mb-motifs" id="mb-motifs"></div><button id="mb-none" type="button">Continue without a stamp</button><button id="mb-export" type="button" style="margin-top:10px">Export brief &amp; session log (JSON)</button><p class="mb-note">Optional local export. Includes your personal notes; share only if you choose. Only one memory book is saved on this device.</p>';
+r='<div class="mb-kicker">The stamp collection</div><div class="mb-motifs" id="mb-motifs"></div><button id="mb-none" type="button">Continue without a stamp</button><button id="mb-export" type="button" style="margin-top:10px">Export brief &amp; session log (JSON)</button><p class="mb-note">Optional local export. Includes your personal notes; share only if you choose. Multiple books are saved on this device.</p>';
 }
 spread.innerHTML='<section class="mb-leaf">'+l+'</section><section class="mb-leaf">'+r+'</section>';
 ['recipient','occasion','memory','wish','keep','change'].forEach(bind);
@@ -115,10 +145,40 @@ el('mb-position').textContent=(page+1)+' / 3 · '+chapters[page];el('mb-prev').d
 }
 launch.onclick=()=>{render();dialog.showModal();};el('mb-new').onclick=newBook;el('mb-close').onclick=()=>dialog.close();dialog.addEventListener('close',persist);window.addEventListener('pagehide',()=>{if(!storageFailed&&dialog.open)persist();});
 el('mb-prev').onclick=()=>{if(page>0){page--;render();persist();}};
-el('mb-next').onclick=()=>{if(blocked())return;if(page<2){if(page===1){confirmed=true;record('brief_confirmed',{lockedCount:details.filter(d=>d.locked).length,clarification:clarification||'defer'});}page++;render();persist();return;}activeBrief=brief();record('enter_studio',{motif:draft.motif||null});pending=draft.motif;dialog.close();show('dough');};
+el('mb-next').onclick=()=>{if(blocked())return;if(page<2){if(page===1){confirmed=true;record('brief_confirmed',{lockedCount:details.filter(d=>d.locked).length,clarification:clarification||'defer'});}page++;render();persist();return;}if(!confirmed){page=1;render();return;}record('enter_studio',{motif:draft.motif||null});if(!persist())return;if(studioOwner!==bookId){switchStudio(bookId,archive[bookId]?.stage||'dough');return;}activeBrief=brief();pending=archive[bookId]?.editor?'' :draft.motif;dialog.close();show(archive[bookId]?.stage||'dough');};
 const briefButton=document.createElement('button');briefButton.type='button';briefButton.textContent='Memory Brief';briefButton.className='outline-button';briefButton.hidden=true;briefButton.style.cssText='position:fixed;bottom:16px;right:16px;z-index:40;background:#fff5e4;';document.body.append(briefButton);
 const review=document.createElement('dialog');review.style.cssText='max-width:min(540px,92vw);max-height:85vh;overflow:auto;padding:24px;background:#fcf5e6;color:#554737;border:1px solid #896d56;border-radius:8px';review.setAttribute('aria-label','Confirmed memory brief');document.body.append(review);
 briefButton.onclick=()=>{if(!activeBrief)return;review.replaceChildren();const h=document.createElement('h2');h.textContent='Your confirmed memory brief';review.append(h);const p=document.createElement('p');p.textContent=activeBrief.intendedMessage||activeBrief.originalMemory;review.append(p);const ul=document.createElement('ul');activeBrief.details.filter(d=>d.locked).forEach(d=>{const li=document.createElement('li');li.textContent=d.text;ul.append(li);});review.append(ul);const note=document.createElement('p');note.textContent='Locked details are reminders during manual creation; they do not yet constrain image generation.';review.append(note);const exp=document.createElement('button');exp.textContent='Export JSON';exp.onclick=downloadBrief;const close=document.createElement('button');close.textContent='Close';close.onclick=()=>review.close();review.append(exp,close);review.showModal();};
 const originalShow=show;
-show=function(next){const result=originalShow.apply(this,arguments);if(next==='home'||next==='entry'){pending='';activeBrief=null;}briefButton.hidden=!activeBrief||!['dough','shape','decorate','bake','package','send'].includes(next);if(next==='decorate'&&pending){const id=pending;pending='';if(catalog.some(m=>m.id===id)){stampState.selected=id;stampState.applied=false;renderStamp();}}return result;};
+show=function(next){if(studioPages.includes(state.page)&&!studioPages.includes(next))saveStudio();const result=originalShow.apply(this,arguments);if(next==='home'||next==='entry'){pending='';activeBrief=null;}if(studioPages.includes(next)&&studioOwner&&archive[studioOwner]?.book){if(bookId===studioOwner)activeBrief=brief();else{const b=archive[studioOwner].book;activeBrief={originalMemory:b.draft.memory,intendedMessage:b.draft.wish,details:b.details||[]};}}briefButton.hidden=!activeBrief||!['dough','shape','decorate','bake','package','send'].includes(next);if(next==='decorate'&&pending){const id=pending;pending='';if(catalog.some(m=>m.id===id)){stampState.selected=id;stampState.applied=false;renderStamp();}}if(studioPages.includes(next)&&studioOwner)saveStudio();if(next==='collection')renderDrafts();return result;};
+const collectionHeader=document.querySelector('#collection-screen .collection-header');
+if(collectionHeader){const h=collectionHeader.querySelector('h1');if(h)h.textContent='My Cookie Box';}
+const draftPanel=document.createElement('section');draftPanel.id='memory-drafts-panel';draftPanel.style.cssText='margin:16px 0 24px;padding:16px;border:1px solid #d6c8ae;border-radius:5px;background:#fff9ed;color:#594638;';
+const statusNode=document.getElementById('collection-status');if(statusNode)statusNode.before(draftPanel);
+function renderDrafts(){
+ draftPanel.replaceChildren();const heading=document.createElement('h2');heading.textContent='Drafts';draftPanel.append(heading);
+ const add=document.createElement('button');add.type='button';add.className='outline-button';add.textContent='+ New Memory Book';add.onclick=()=>{if(!persist())return;resetBook();persist();render();dialog.showModal();};draftPanel.append(add);
+ const list=Object.values(archive).filter(e=>e?.book?.draft).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
+ if(!list.length){const p=document.createElement('p');p.textContent='No saved memory books yet.';draftPanel.append(p);}
+ list.forEach(entry=>{
+ const row=document.createElement('div');row.style.cssText='padding:12px 0;border-bottom:1px solid #ded1bc;display:flex;flex-wrap:wrap;align-items:center;gap:8px';
+ const label=document.createElement('div');label.style.flex='1 1 180px';const h=document.createElement('strong');h.textContent=entry.book.draft.recipient||entry.book.draft.memory.slice(0,50)||'Untitled memory';const p=document.createElement('div');p.textContent=[entry.book.draft.occasion,entry.stage?'Studio: '+entry.stage:'Chapter '+(entry.book.page+1)].filter(Boolean).join(' · ');label.append(h,p);row.append(label);
+ function button(text,fn){const b=document.createElement('button');b.type='button';b.className='outline-button';b.textContent=text;b.onclick=fn;row.append(b);}
+ button('Open Book',()=>{if(!persist())return;if(!restore(entry.id))return;persist();render();dialog.showModal();});
+ if(entry.editor)button('Resume Cookie',()=>{if(!persist())return;if(!restore(entry.id))return;persist();switchStudio(entry.id,entry.stage||'dough');});
+ button('Delete',()=>{if(!confirm('Delete this memory book and its linked draft from this browser?'))return;if(entry.id===studioOwner){toast('Open Free Creation before deleting the active studio draft.');return;}const next={...archive};delete next[entry.id];if(!writeArchive(next))return;if(bookId===entry.id){resetBook();persist();}renderDrafts();});
+ draftPanel.append(row);
+ });
+ const completed=document.createElement('h2');completed.textContent='Completed';draftPanel.append(completed);
+}
+const saveBtn=el('save-btn');saveBtn?.addEventListener('click',()=>{if(studioOwner&&!saveStudio())toast('Could not save linked draft. Browser storage may be full.');});
+let saveTimer;const studio=el('studio');
+function scheduleSave(){if(!studioOwner||switching)return;clearTimeout(saveTimer);saveTimer=setTimeout(saveStudio,350);}
+['input','change','click','pointerup'].forEach(type=>studio?.addEventListener(type,scheduleSave));
+window.addEventListener('pagehide',()=>{if(!switching)saveStudio();});
+for(const [id,stage] of [['menu-start','dough'],['menu-gacha','gacha']]){
+ el(id)?.addEventListener('click',e=>{if(!studioOwner)return;e.preventDefault();e.stopImmediatePropagation();switchStudio('',stage);},true);
+}
+window.CookieMemoryDrafts={beforeCollectionRestore:()=>{if(!saveStudio())return false;try{localStorage.removeItem(OWNER);switching=true;return true;}catch{return false;}},getLinkedBook:()=>studioOwner&&archive[studioOwner]?.book||null};
+if(resumeRequest){const stage=resumeRequest.stage;if(resumeRequest.id&&archive[resumeRequest.id]){studioOwner=resumeRequest.id;activeBrief=brief();pending=archive[studioOwner].editor?'':draft.motif;}show(studioPages.includes(stage)||stage==='gacha'?stage:'dough');}
 })();
