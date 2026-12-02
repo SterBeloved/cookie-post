@@ -5,14 +5,46 @@ css.textContent='#memory-launch{position:absolute;z-index:6;bottom:4%;left:50%;t
 document.head.append(css);
 const launch=document.createElement('button');launch.id='memory-launch';launch.type='button';launch.textContent='✧ Memory Creation';home.append(launch);
 const dialog=document.createElement('dialog');dialog.id='memory-book';dialog.setAttribute('aria-label','Memory Creation notebook');
-dialog.innerHTML='<header class="mb-bar"><strong>Cookie Post · Memory Book</strong><button id="mb-close" type="button" aria-label="Close notebook">×</button></header><div id="mb-spread" class="mb-spread"></div><footer class="mb-bar"><button id="mb-prev" type="button">‹ Previous</button><span id="mb-position" aria-live="polite"></span><button id="mb-next" type="button">Next ›</button></footer>';
+dialog.innerHTML='<header class="mb-bar"><strong>Cookie Post · Memory Book</strong><span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><small id="mb-save-status" role="status" aria-live="polite"></small><button id="mb-new" type="button">New Book</button><button id="mb-close" type="button" aria-label="Close notebook">×</button></span></header><div id="mb-spread" class="mb-spread"></div><footer class="mb-bar"><button id="mb-prev" type="button">‹ Previous</button><span id="mb-position" aria-live="polite"></span><button id="mb-next" type="button">Next ›</button></footer>';
 document.body.append(dialog);
 const el=id=>document.getElementById(id);
 const draft={recipient:'',occasion:'',memory:'',wish:'',keep:'',change:'',motif:''};
 let page=0,pending='',activeBrief=null;
 let details=[],clarification='',confirmed=false,sourceMemory='';
 const events=[];
-function record(type,data={}){events.push({type,at:new Date().toISOString(),...data});}
+const STORAGE_KEY='cookie-post-memory-book-v1';
+let storageFailed=false;
+function snapshot(){return {version:1,draft:{...draft},page,details:details.map(d=>({...d})),clarification,confirmed,sourceMemory,events:events.slice(-300),savedAt:new Date().toISOString()};}
+function persist(){
+ try{
+   if(!Object.entries(draft).some(([key,value])=>key!=='motif'&&value.trim())&&!details.length){localStorage.removeItem(STORAGE_KEY);el('mb-save-status').textContent='New book';storageFailed=false;return true;}
+   localStorage.setItem(STORAGE_KEY,JSON.stringify(snapshot()));
+   storageFailed=false;el('mb-save-status').textContent='Saved on this device';return true;
+ }catch(e){storageFailed=true;el('mb-save-status').textContent='Not saved · storage unavailable';return false;}
+}
+function restore(){
+ try{
+ const raw=localStorage.getItem(STORAGE_KEY);if(!raw)return false;
+ const data=JSON.parse(raw);if(data.version!==1||!data.draft||typeof data.draft!=='object')return false;
+ for(const key of Object.keys(draft))if(typeof data.draft[key]==='string')draft[key]=data.draft[key].slice(0,1200);
+ details=Array.isArray(data.details)?data.details.filter(d=>d&&typeof d.id==='string'&&typeof d.text==='string').slice(0,100).map(d=>({id:d.id.slice(0,150),text:d.text.slice(0,1200),locked:d.locked===true})):[];
+ clarification=['faithful','transform','defer'].includes(data.clarification)?data.clarification:'';
+ sourceMemory=typeof data.sourceMemory==='string'?data.sourceMemory:'';
+ confirmed=data.confirmed===true&&sourceMemory===draft.memory;
+ page=Number.isInteger(data.page)?Math.max(0,Math.min(2,data.page)):0;
+ if(!draft.memory.trim())page=0;else if(page===2&&!confirmed)page=1;
+ if(Array.isArray(data.events))events.push(...data.events.filter(e=>e&&typeof e.type==='string').slice(-300));
+ el('mb-save-status').textContent='Previous book restored';return true;
+ }catch(e){el('mb-save-status').textContent='Could not restore saved book';return false;}
+}
+function record(type,data={}){events.push({type,at:new Date().toISOString(),...data});if(events.length>300)events.shift();persist();}
+function newBook(){
+ if(Object.values(draft).some(Boolean)||details.length){
+ if(!window.confirm('Start a new memory book? This replaces the saved book on this device. Export the current brief first if you want to keep it.'))return;
+ }
+ Object.keys(draft).forEach(k=>draft[k]='');page=0;details=[];clarification='';confirmed=false;sourceMemory='';pending='';activeBrief=null;events.length=0;persist();render();
+}
+restore();
 function prepare(){
  if(sourceMemory===draft.memory)return;
  sourceMemory=draft.memory;details=[];clarification='';confirmed=false;
@@ -37,10 +69,10 @@ function renderDetails(){
  const list=el('mb-details');if(!list)return;list.replaceChildren();
  details.forEach((d,i)=>{
  const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px;margin:7px 0';
- const input=document.createElement('input');input.value=d.text;input.setAttribute('aria-label','Memory detail '+(i+1));input.readOnly=d.locked;
- input.oninput=()=>{d.text=input.value;confirmed=false;draft.motif='';el('mb-next').disabled=blocked();};
+ const input=document.createElement('input');input.value=d.text;input.maxLength=1200;input.setAttribute('aria-label','Memory detail '+(i+1));input.readOnly=d.locked;
+ input.oninput=()=>{d.text=input.value.slice(0,1200);confirmed=false;draft.motif='';el('mb-next').disabled=blocked();persist();};
  const lock=document.createElement('button');lock.type='button';lock.textContent=d.locked?'Locked':'Lock';lock.setAttribute('aria-pressed',String(d.locked));lock.setAttribute('aria-label',(d.locked?'Unlock':'Lock')+' detail '+(i+1));lock.onclick=()=>{if(!d.text.trim())return;d.locked=!d.locked;confirmed=false;draft.motif='';record('detail_lock',{id:d.id,locked:d.locked});renderDetails();el('mb-next').disabled=blocked();};
- const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.disabled=d.locked;remove.setAttribute('aria-label','Remove detail '+(i+1));remove.onclick=()=>{details.splice(i,1);confirmed=false;draft.motif='';renderDetails();el('mb-next').disabled=blocked();};row.append(input,lock,remove);list.append(row);
+ const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.disabled=d.locked;remove.setAttribute('aria-label','Remove detail '+(i+1));remove.onclick=()=>{details.splice(i,1);confirmed=false;draft.motif='';record('detail_removed',{id:d.id});renderDetails();el('mb-next').disabled=blocked();};row.append(input,lock,remove);list.append(row);
  });
 }
 function renderQuestion(){
@@ -54,24 +86,24 @@ const chapters=['A Little Memory','What Matters to You','Symbols & Wishes'];
 const rules={fu:/bless|luck|fortune|平安|祝福|好运|好運/i,rabbit:/moon|mid.autumn|reunion|月|中秋|团圆|團圓/i,peach:/longevity|health|long life|健康|长寿|長壽/i,fish:/abundance|prosper|富足|有余|有餘/i,lotus:/lotus|莲|蓮|荷花/i,floral:/flower|bloom|plant|花|植物/i,gourd:/fortune|bless|福禄|福祿/i,double:/wedding|marriage|婚|囍/i};
 const field=(id,label,multi=false)=>'<label for="mb-'+id+'">'+label+'</label><'+(multi?'textarea':'input')+' id="mb-'+id+'" '+(multi?'rows="3"':'type="text"')+' maxlength="1200">'+(multi?'</textarea>':'');
 const blocked=()=>page===0?!draft.memory.trim():page===1?!draft.keep.trim()&&!draft.wish.trim()&&!details.some(d=>d.locked&&d.text.trim()):false;
-function bind(id){const n=el('mb-'+id);if(!n)return;n.value=draft[id];n.oninput=()=>{draft[id]=n.value;confirmed=false;draft.motif='';el('mb-next').disabled=blocked();};}
+function bind(id){const n=el('mb-'+id);if(!n)return;n.value=draft[id];n.oninput=()=>{draft[id]=n.value;confirmed=false;draft.motif='';el('mb-next').disabled=blocked();persist();};}
 function render(){
 const spread=el('mb-spread');let l='',r='';
 if(page===0){
 l='<div class="mb-kicker">Chapter I · A little memory</div><h2>Every gift has a story.</h2><p>Think of someone you would like to send a little sweetness to.</p>'+field('recipient','Who is it for? (optional)')+field('occasion','What is the occasion? (optional)');
-r='<div class="mb-kicker">Your story</div>'+field('memory','Tell us a memory you share.',true)+field('wish','What would you like them to feel or know?',true)+'<p class="mb-note">Your notes stay in this open browser session. Nothing is sent to an AI service.</p>';
+r='<div class="mb-kicker">Your story</div>'+field('memory','Tell us a memory you share.',true)+field('wish','What would you like them to feel or know?',true)+'<p class="mb-note">Your notes are saved in this browser on this device. Nothing is sent to an AI service. Use New Book to clear them before sharing this device.</p>';
 }else if(page===1){
 prepare();
 l='<div class="mb-kicker">Chapter II · Your intention</div><h2>What matters to you?</h2><p>Read your memory again and decide what should remain recognisable in the design.</p><p id="mb-recap"></p><p class="mb-note">Prototype: editable sentence candidates and rule-based clarification, not AI-extracted findings.</p><div id="mb-question"></div>';
 r='<div class="mb-kicker">Your design brief</div>'+field('wish','Intended message',true)+field('keep','Details to preserve',true)+field('change','Details you are happy to change (optional)',true)+'<p class="mb-note">Confirm this brief before continuing. You can return and edit it.</p><label>Memory details · lock what must remain</label><div id="mb-details"></div><button id="mb-add" type="button">+ Add detail</button><p class="mb-note">Locked text cannot be edited or deleted until unlocked. Visual enforcement is not yet available.</p>';
 }else{
 l='<div class="mb-kicker">Chapter III · Symbols &amp; wishes</div><h2>A symbol for your story.</h2><p>Choose an existing traditional stamp, or continue without one.</p><p id="mb-recap"></p><p class="mb-note">Prototype: local keyword matching, not AI semantic search. Cultural descriptions are from the existing catalogue and have not yet been source verified.</p><p id="mb-detail" aria-live="polite"></p>';
-r='<div class="mb-kicker">The stamp collection</div><div class="mb-motifs" id="mb-motifs"></div><button id="mb-none" type="button">Continue without a stamp</button><button id="mb-export" type="button" style="margin-top:10px">Export brief &amp; session log (JSON)</button><p class="mb-note">Optional local export. Includes your personal notes; share only if you choose.</p>';
+r='<div class="mb-kicker">The stamp collection</div><div class="mb-motifs" id="mb-motifs"></div><button id="mb-none" type="button">Continue without a stamp</button><button id="mb-export" type="button" style="margin-top:10px">Export brief &amp; session log (JSON)</button><p class="mb-note">Optional local export. Includes your personal notes; share only if you choose. Only one memory book is saved on this device.</p>';
 }
 spread.innerHTML='<section class="mb-leaf">'+l+'</section><section class="mb-leaf">'+r+'</section>';
 ['recipient','occasion','memory','wish','keep','change'].forEach(bind);
 if(el('mb-recap'))el('mb-recap').textContent=page===1?draft.memory:[draft.wish,draft.keep].filter(Boolean).join(' · ');
-if(page===1){renderDetails();renderQuestion();el('mb-add').onclick=()=>{details.push({id:'custom-'+Date.now()+'-'+Math.random().toString(36).slice(2,9),text:'',locked:false});confirmed=false;draft.motif='';renderDetails();};}
+if(page===1){renderDetails();renderQuestion();el('mb-add').onclick=()=>{if(details.length>=100)return;details.push({id:'custom-'+Date.now()+'-'+Math.random().toString(36).slice(2,9),text:'',locked:false});confirmed=false;draft.motif='';record('detail_added');renderDetails();};}
 if(page===2){
 el('mb-export').onclick=()=>{activeBrief=null;downloadBrief();};
 const q=[draft.wish,draft.keep,draft.occasion,...details.filter(d=>d.locked).map(d=>d.text)].join(' ');
@@ -81,9 +113,9 @@ el('mb-none').onclick=()=>{choose('');record('motif_skipped');};choose(draft.mot
 }
 el('mb-position').textContent=(page+1)+' / 3 · '+chapters[page];el('mb-prev').disabled=page===0;el('mb-next').disabled=blocked();el('mb-next').textContent=page===2?'Enter Studio ›':page===1?'Confirm & Continue ›':'Next ›';spread.classList.remove('mb-turn');void spread.offsetWidth;spread.classList.add('mb-turn');
 }
-launch.onclick=()=>{render();dialog.showModal();};el('mb-close').onclick=()=>dialog.close();
-el('mb-prev').onclick=()=>{if(page>0){page--;render();}};
-el('mb-next').onclick=()=>{if(blocked())return;if(page<2){if(page===1){confirmed=true;record('brief_confirmed',{lockedCount:details.filter(d=>d.locked).length,clarification:clarification||'defer'});}page++;render();return;}activeBrief=brief();record('enter_studio',{motif:draft.motif||null});pending=draft.motif;dialog.close();show('dough');};
+launch.onclick=()=>{render();dialog.showModal();};el('mb-new').onclick=newBook;el('mb-close').onclick=()=>dialog.close();dialog.addEventListener('close',persist);window.addEventListener('pagehide',()=>{if(!storageFailed&&dialog.open)persist();});
+el('mb-prev').onclick=()=>{if(page>0){page--;render();persist();}};
+el('mb-next').onclick=()=>{if(blocked())return;if(page<2){if(page===1){confirmed=true;record('brief_confirmed',{lockedCount:details.filter(d=>d.locked).length,clarification:clarification||'defer'});}page++;render();persist();return;}activeBrief=brief();record('enter_studio',{motif:draft.motif||null});pending=draft.motif;dialog.close();show('dough');};
 const briefButton=document.createElement('button');briefButton.type='button';briefButton.textContent='Memory Brief';briefButton.className='outline-button';briefButton.hidden=true;briefButton.style.cssText='position:fixed;bottom:16px;right:16px;z-index:40;background:#fff5e4;';document.body.append(briefButton);
 const review=document.createElement('dialog');review.style.cssText='max-width:min(540px,92vw);max-height:85vh;overflow:auto;padding:24px;background:#fcf5e6;color:#554737;border:1px solid #896d56;border-radius:8px';review.setAttribute('aria-label','Confirmed memory brief');document.body.append(review);
 briefButton.onclick=()=>{if(!activeBrief)return;review.replaceChildren();const h=document.createElement('h2');h.textContent='Your confirmed memory brief';review.append(h);const p=document.createElement('p');p.textContent=activeBrief.intendedMessage||activeBrief.originalMemory;review.append(p);const ul=document.createElement('ul');activeBrief.details.filter(d=>d.locked).forEach(d=>{const li=document.createElement('li');li.textContent=d.text;ul.append(li);});review.append(ul);const note=document.createElement('p');note.textContent='Locked details are reminders during manual creation; they do not yet constrain image generation.';review.append(note);const exp=document.createElement('button');exp.textContent='Export JSON';exp.onclick=downloadBrief;const close=document.createElement('button');close.textContent='Close';close.onclick=()=>review.close();review.append(exp,close);review.showModal();};
