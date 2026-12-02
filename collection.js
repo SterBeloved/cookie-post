@@ -90,7 +90,7 @@
       const custom=$('collection-title').value.trim();
       const title=custom||labelFromDraft();
       const id=crypto.randomUUID?crypto.randomUUID():String(Date.now())+'-'+Math.random().toString(36).slice(2);
-      await put({id,title,createdAt:created.toISOString(),draft,blob});
+      await put({id,title,createdAt:created.toISOString(),draft,blob,memoryBook:window.CookieMemoryDrafts?.getLinkedBook?.()||null});
       saveStatus.textContent='Saved to My Collection on this device.';
       if(typeof toast==='function')toast('Cookie saved to My Collection!');
     }catch(error){
@@ -133,10 +133,12 @@
       const card=await get(id);
       if(!card){status.textContent='This saved cookie could not be found.';return;}
       // Retain the existing editing session until we know the saved snapshot exists.
+      if(window.CookieMemoryDrafts?.beforeCollectionRestore&&!window.CookieMemoryDrafts.beforeCollectionRestore())throw Error('Could not save active memory draft.');
       for(const key of DRAFT_KEYS){
         const content=card.draft?.[key];
         if(content==null)localStorage.removeItem(key);else localStorage.setItem(key,content);
       }
+      if(card.memoryBook&&window.CookieMemoryDrafts?.restoreCompleted)window.CookieMemoryDrafts.restoreCompleted(card.memoryBook,card.draft);
       sessionStorage.setItem('cookie-post-resume-from-collection','package');
       location.reload(); // Reinitialize all existing modules using the selected saved data.
     }catch(error){status.textContent='Could not reopen cookie: '+(error?.message||'Storage error.');}
