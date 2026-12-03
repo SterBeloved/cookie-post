@@ -23,6 +23,16 @@ Choose a flavour, shape a cookie, add the little details that make it yours, and
 
 No baking skills required. Just a little imagination. ♡
 
+## ♡ What's Fresh from the Oven?
+
+| Date | A little update |
+| --- | --- |
+| **3 December 2026** | Completed the revised Capstone research proposal and outlined the evaluation plan. |
+| **2 December 2026** | Introduced the Pastry Baker Certificate and an initial Memory Book. |
+| **26 November 2026** | Completed the cultural studies report documenting the project's origins and prototype. |
+
+[Read the full development journal](./DEVELOPMENT_LOG.md)
+
 ## ♡ Make something of your own
 
 | A little stop | What you can do |
@@ -52,6 +62,20 @@ Keep the lines you love, rewrite anything you don't, and place the poem alongsid
 - **My Collection:** Save creations in your browser and revisit your little gallery. Your collection is stored locally on your device.
 - **Cookie Copycat:** A playful idea for a future update. **Not available yet.**
 - **Hand-drawn touches:** Original illustrated elements, soft colours, and a nostalgic little-desk atmosphere bring the cookie post office to life.
+
+## ✦ A Little More Than Cookies
+
+Imagine making a cookie for a friend who lives far away. You remember a little plant you once cared for together, but it never flowered. Should the cookie show a blossom, or keep the plant just as you remember it?
+
+Cookie Post is growing into an individual Capstone research project, **Translating Memories with AI**, at The Hong Kong Polytechnic University.
+
+The planned research explores how AI can help clarify gifting intentions, recommend traditional motifs with verifiable cultural sources, and support editable designs without taking creative control away from users. Comparative evaluation and physical cookie trials will examine whether meaningful details survive the journey from memory to design.
+
+The existing web prototype is available to explore. The guided AI workflow, mobile experience and physical production validation are still being developed or planned.
+
+## ✿ The Baker's Journal
+
+Curious about what happens behind the little bakery counter? Follow my research decisions, prototype experiments and unfinished ideas in [The Baker's Journal](./DEVELOPMENT_LOG.md).
 
 ## ✦ Try it yourself
 
